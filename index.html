@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Orbitus — Newtonian Sandbox</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;color:#fff;user-select:none;-webkit-user-select:none}
+canvas{display:block;cursor:crosshair}
+#startScreen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#0a0a2e 0%,#000 70%);z-index:100;transition:opacity 1s ease}
+#startScreen.hidden{opacity:0;pointer-events:none}
+#startScreen h1{font-size:clamp(2rem,8vw,4.5rem);font-weight:200;letter-spacing:0.4em;margin-bottom:0.3rem;background:linear-gradient(135deg,#7eb8ff,#c4a0ff,#ffb07a);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;animation:glow 4s ease-in-out infinite alternate}
+@keyframes glow{0%{filter:brightness(0.9)}100%{filter:brightness(1.2)}}
+#startScreen .subtitle{font-size:clamp(0.7rem,2vw,1rem);color:#556;letter-spacing:0.25em;margin-bottom:3rem;font-weight:300}
+#startScreen .instructions{text-align:center;color:#778;font-size:clamp(0.75rem,1.8vw,0.92rem);line-height:2.2;margin-bottom:2.5rem}
+#startScreen .instructions span{color:#99c8ff}
+.startBtn{padding:14px 52px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.04);color:#aab;font-size:1rem;letter-spacing:0.3em;cursor:pointer;border-radius:50px;transition:all 0.4s ease;font-weight:300}
+.startBtn:hover{background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.25);color:#fff;transform:scale(1.05);box-shadow:0 0 40px rgba(120,160,255,0.15)}
+#hud{position:fixed;top:16px;left:16px;display:flex;flex-direction:column;gap:6px;z-index:10;opacity:0;transition:opacity 0.6s}
+#hud.visible{opacity:1}
+.hud-row{display:flex;align-items:center;gap:10px}
+.hud-label{font-size:0.65rem;color:#445;letter-spacing:0.12em;text-transform:uppercase;width:60px;font-weight:500}
+.hud-value{font-size:0.8rem;color:#88a;font-variant-numeric:tabular-nums}
+#controls{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:10;opacity:0;transition:opacity 0.6s;flex-wrap:wrap;justify-content:center}
+#controls.visible{opacity:1}
+.ctrl-btn{padding:7px 14px;border:1px solid rgba(255,255,255,0.08);background:rgba(0,0,0,0.7);color:#667;font-size:0.7rem;letter-spacing:0.06em;cursor:pointer;border-radius:6px;transition:all 0.25s;backdrop-filter:blur(12px);font-weight:400}
+.ctrl-btn:hover{border-color:rgba(255,255,255,0.2);color:#99a}
+.ctrl-btn.active{border-color:rgba(110,150,255,0.35);color:#9ac0ff;background:rgba(80,120,255,0.08)}
+#massIndicator{position:fixed;bottom:65px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;z-index:10;opacity:0;transition:opacity 0.6s}
+#massIndicator.visible{opacity:1}
+.mass-dot{width:8px;height:8px;border-radius:50%;background:#fff;transition:all 0.3s}
+.mass-label{font-size:0.62rem;color:#445;letter-spacing:0.12em;font-weight:500}
+#presets{position:fixed;top:16px;right:16px;display:flex;flex-direction:column;gap:5px;z-index:10;opacity:0;transition:opacity 0.6s}
+#presets.visible{opacity:1}
+.preset-btn{padding:7px 13px;border:1px solid rgba(255,255,255,0.06);background:rgba(0,0,0,0.6);color:#556;font-size:0.68rem;letter-spacing:0.05em;cursor:pointer;border-radius:6px;transition:all 0.25s;text-align:left;backdrop-filter:blur(12px)}
+.preset-btn:hover{border-color:rgba(255,255,255,0.18);color:#99a}
+.preset-btn .emoji{margin-right:6px}
+#tooltip{position:fixed;bottom:100px;left:50%;transform:translateX(-50%);color:#445;font-size:0.68rem;letter-spacing:0.08em;z-index:10;opacity:0;transition:opacity 0.6s;text-align:center;pointer-events:none}
+#tooltip.visible{opacity:1}
+</style>
+</head>
+<body>
+<div id="startScreen">
+<h1>ORBITUS</h1>
+<p class="subtitle">NEWTONIAN GRAVITY SANDBOX</p>
+<div class="instructions">
+<span>Click + drag</span> to spawn a body with velocity<br>
+<span>1–5</span> or <span>↑↓</span> to set mass class<br>
+<span>Scroll</span> to zoom · <span>Right-drag</span> to pan<br>
+<span>Space</span> pause · <span>T</span> trails · <span>C</span> clear
+</div>
+<button class="startBtn" id="startBtn">LAUNCH</button>
+</div>
+<canvas id="c"></canvas>
+<div id="hud">
+<div class="hud-row"><span class="hud-label">Bodies</span><span class="hud-value" id="bodyCount">0</span></div>
+<div class="hud-row"><span class="hud-label">Energy</span><span class="hud-value" id="energy">0</span></div>
+<div class="hud-row"><span class="hud-label">Time</span><span class="hud-value" id="simTime">0s</span></div>
+</div>
+<div id="controls">
+<button class="ctrl-btn" id="pauseBtn">⏸ PAUSE</button>
+<button class="ctrl-btn" id="slowBtn">½×</button>
+<button class="ctrl-btn active" id="normalBtn">1×</button>
+<button class="ctrl-btn" id="fastBtn">2×</button>
+<button class="ctrl-btn" id="superBtn">4×</button>
+<button class="ctrl-btn active" id="trailBtn">TRAILS</button>
+<button class="ctrl-btn" id="clearBtn">CLEAR</button>
+</div>
+<div id="massIndicator">
+<span class="mass-label">MASS</span>
+<div class="mass-dot" id="massDot"></div>
+<span class="mass-label" id="massValue">●●●○○</span>
+</div>
+<div id="presets">
+<button class="preset-btn" id="presetSolar"><span class="emoji">☀️</span>Solar System</button>
+<button class="preset-btn" id="presetBinary"><span class="emoji">⚛️</span>Binary Stars</button>
+<button class="preset-btn" id="presetFigure8"><span class="emoji">∞</span>Figure-8</button>
+<button class="preset-btn" id="presetChaos"><span class="emoji">🌀</span>Chaos</button>
+<button class="preset-btn" id="presetLagrange"><span class="emoji">🔺</span>Lagrange</button>
+</div>
+<div id="tooltip">Shift+scroll to change mass · Double-click to pin a star</div>
+<script>
+// ═══════════════════════════════════════
+//  ORBITUS — Newtonian Gravity Sandbox
+//  Zero dependencies. Pure canvas 2D.
+// ═══════════════════════════════════════
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+function resize() { W = canvas.width = innerWidth; H = canvas.height = innerHeight; }
+resize(); addEventListener('resize', resize);
+
+// ── Physics constants (tuned for feel) ──
+const G          = 600;
+const SOFTENING  = 10;
+const TRAIL_MAX  = 400;
+const SUBSTEPS   = 6;
+const MERGE_FRAC = 0.6;
+const BOUNCE_DIST = 4000; // soft boundary
+
+// ── Mass tiers ──
+const MASS_VALUES = [40, 150, 500, 2500, 10000];
+const MASS_COLORS = [
+  [120, 180, 255],  // Dwarf — icy blue
+  [100, 230, 190],  // Rocky — teal
+  [255, 225, 90],   // Terrestrial — gold
+  [255, 150, 70],   // Giant — orange
+  [255, 90, 90],    // Star — crimson
+];
+
+// ── State ──
+let bodies = [], particles = [], stars = [];
+let paused = false, timeScale = 1, showTrails = true;
+let simTime = 0, started = false, frameCount = 0;
+let cam = { x: 0, y: 0, zoom: 1, targetZoom: 1 };
+let spawning = false, spawnPos = null, spawnEnd = null;
+let currentMass = 3;
+let panning = false, panStart = null, camStart = null;
+let touchStartDist = null, touchStartZoom = null;
+
+// ── Star background ──
+for (let i = 0; i < 500; i++) {
+  stars.push({
+    x: Math.random() * 6000 - 3000,
+    y: Math.random() * 6000 - 3000,
+    size: Math.random() * 1.5 + 0.2,
+    brightness: Math.random() * 0.4 + 0.15,
+    twinkleSpeed: Math.random() * 0.03 + 0.004,
+    twinklePhase: Math.random() * Math.PI * 2
+  });
+}
+
+// ── Helpers ──
+function worldToScreen(wx, wy) {
+  return { x: (wx - cam.x) * cam.zoom + W/2, y: (wy - cam.y) * cam.zoom + H/2 };
+}
+function screenToWorld(sx, sy) {
+  return { x: (sx - W/2) / cam.zoom + cam.x, y: (sy - H/2) / cam.zoom + cam.y };
+}
+
+function massToColor(mass) {
+  if (mass <= MASS_VALUES[0]) return MASS_COLORS[0];
+  for (let i = 1; i < MASS_VALUES.length; i++) {
+    if (mass <= MASS_VALUES[i]) {
+      const t = (mass - MASS_VALUES[i-1]) / (MASS_VALUES[i] - MASS_VALUES[i-1]);
+      const a = MASS_COLORS[i-1], b = MASS_COLORS[i];
+      return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
+    }
+  }
+  return MASS_COLORS[MASS_COLORS.length - 1];
+}
+
+function createBody(x, y, vx, vy, mass, color) {
+  return {
+    x, y, vx, vy, ax: 0, ay: 0,
+    mass, radius: Math.pow(mass, 1/3) * 1.5,
+    color: color || massToColor(mass),
+    trail: [], id: Math.random().toString(36).substr(2,9),
+    born: simTime, fixed: false
+  };
+}
+
+// ── Particle system ──
+function spawnExplosion(x, y, c1, c2, size) {
+  const n = Math.min(50, Math.max(12, size * 2.5));
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = Math.random() * 150 + 30;
+    const c = Math.random() > 0.5 ? c1 : c2;
+    particles.push({
+      x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
+      life: 1, decay: Math.random()*0.012 + 0.006,
+      size: Math.random()*3 + 0.8, color: c
+    });
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vx *= 0.97; p.vy *= 0.97;
+    p.life -= p.decay;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+// ── N-body physics (Velocity Verlet) ──
+function computeAccelerations() {
+  for (const b of bodies) { b.ax = 0; b.ay = 0; }
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i], b = bodies[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const distSq = dx*dx + dy*dy + SOFTENING*SOFTENING;
+      const dist = Math.sqrt(distSq);
+      const F = G * a.mass * b.mass / distSq;
+      const fx = F * dx / dist, fy = F * dy / dist;
+      if (!a.fixed) { a.ax += fx / a.mass; a.ay += fy / a.mass; }
+      if (!b.fixed) { b.ax -= fx / b.mass; b.ay -= fy / b.mass; }
+    }
+  }
+}
+
+function checkCollisions() {
+  const remove = new Set(), add = [];
+  for (let i = 0; i < bodies.length; i++) {
+    if (remove.has(i)) continue;
+    for (let j = i + 1; j < bodies.length; j++) {
+      if (remove.has(j)) continue;
+      const a = bodies[i], b = bodies[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < (a.radius + b.radius) * MERGE_FRAC) {
+        const M = a.mass + b.mass;
+        const heavier = a.mass >= b.mass ? a : b;
+        const merged = createBody(
+          (a.x*a.mass + b.x*b.mass)/M, (a.y*a.mass + b.y*b.mass)/M,
+          (a.vx*a.mass + b.vx*b.mass)/M, (a.vy*a.mass + b.vy*b.mass)/M,
+          M
+        );
+        merged.fixed = heavier.fixed;
+        merged.trail = heavier.trail.slice(-TRAIL_MAX/2);
+        spawnExplosion(merged.x, merged.y, a.color, b.color, Math.min(a.radius, b.radius));
+        remove.add(i); remove.add(j);
+        add.push(merged);
+        break;
+      }
+    }
+  }
+  if (remove.size) {
+    bodies = bodies.filter((_, i) => !remove.has(i));
+    bodies.push(...add);
+  }
+}
+
+function step(dt) {
+  const h = dt / SUBSTEPS;
+  for (let s = 0; s < SUBSTEPS; s++) {
+    computeAccelerations();
+    for (const b of bodies) {
+      if (b.fixed) continue;
+      b.vx += b.ax * h * 0.5; b.vy += b.ay * h * 0.5;
+      b.x += b.vx * h;        b.y += b.vy * h;
+    }
+    computeAccelerations();
+    for (const b of bodies) {
+      if (b.fixed) continue;
+      b.vx += b.ax * h * 0.5; b.vy += b.ay * h * 0.5;
+    }
+    checkCollisions();
+  }
+  // Update trails
+  for (const b of bodies) {
+    b.trail.push({ x: b.x, y: b.y });
+    if (b.trail.length > TRAIL_MAX) b.trail.shift();
+  }
+  simTime += dt;
+}
+
+// ── Rendering ──
+function drawStars() {
+  const t = performance.now() * 0.001;
+  for (const s of stars) {
+    const p = worldToScreen(s.x, s.y);
+    if (p.x < -5 || p.x > W+5 || p.y < -5 || p.y > H+5) continue;
+    const tw = 0.5 + 0.5 * Math.sin(t * s.twinkleSpeed * 50 + s.twinklePhase);
+    ctx.globalAlpha = s.brightness * tw;
+    ctx.fillStyle = '#c8d4ff';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, s.size * Math.max(0.4, cam.zoom * 0.5), 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawTrails() {
+  if (!showTrails) return;
+  for (const b of bodies) {
+    if (b.trail.length < 2) continue;
+    const [r, g, bl] = b.color;
+    // Base trail
+    ctx.beginPath();
+    let p0 = worldToScreen(b.trail[0].x, b.trail[0].y);
+    ctx.moveTo(p0.x, p0.y);
+    for (let i = 1; i < b.trail.length; i++) {
+      const p = worldToScreen(b.trail[i].x, b.trail[i].y);
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.strokeStyle = `rgba(${r},${g},${bl},0.1)`;
+    ctx.lineWidth = Math.max(0.5, b.radius * cam.zoom * 0.25);
+    ctx.stroke();
+    // Bright recent segment
+    const start = Math.max(0, b.trail.length - 60);
+    if (b.trail.length > 10) {
+      ctx.beginPath();
+      let ps = worldToScreen(b.trail[start].x, b.trail[start].y);
+      ctx.moveTo(ps.x, ps.y);
+      for (let i = start + 1; i < b.trail.length; i++) {
+        const p = worldToScreen(b.trail[i].x, b.trail[i].y);
+        ctx.lineTo(p.x, p.y);
+      }
+      ctx.strokeStyle = `rgba(${r},${g},${bl},0.35)`;
+      ctx.lineWidth = Math.max(0.8, b.radius * cam.zoom * 0.4);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawBodies() {
+  for (const b of bodies) {
+    const sp = worldToScreen(b.x, b.y);
+    const r = Math.max(2, b.radius * cam.zoom);
+    if (sp.x < -r*5 || sp.x > W+r*5 || sp.y < -r*5 || sp.y > H+r*5) continue;
+    const [cr, cg, cb] = b.color;
+    // Outer glow
+    const gr = r * 3.5;
+    const glow = ctx.createRadialGradient(sp.x, sp.y, r*0.3, sp.x, sp.y, gr);
+    glow.addColorStop(0, `rgba(${cr},${cg},${cb},0.25)`);
+    glow.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, gr, 0, Math.PI*2);
+    ctx.fillStyle = glow; ctx.fill();
+    // Body with specular highlight
+    const bg = ctx.createRadialGradient(sp.x - r*0.3, sp.y - r*0.3, r*0.05, sp.x, sp.y, r);
+    bg.addColorStop(0, `rgba(${Math.min(255,cr+100)},${Math.min(255,cg+100)},${Math.min(255,cb+100)},1)`);
+    bg.addColorStop(0.7, `rgba(${cr},${cg},${cb},1)`);
+    bg.addColorStop(1, `rgba(${Math.max(0,cr-40)},${Math.max(0,cg-40)},${Math.max(0,cb-40)},1)`);
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, r, 0, Math.PI*2);
+    ctx.fillStyle = bg; ctx.fill();
+    // Fixed indicator (pin)
+    if (b.fixed) {
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, r + 3, 0, Math.PI*2);
+      ctx.strokeStyle = `rgba(${cr},${cg},${cb},0.5)`;
+      ctx.lineWidth = 1; ctx.setLineDash([3,3]); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    const sp = worldToScreen(p.x, p.y);
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, Math.max(0.5, p.size * cam.zoom), 0, Math.PI*2);
+    ctx.fillStyle = `rgba(${p.color[0]},${p.color[1]},${p.color[2]},${p.life})`;
+    ctx.fill();
+  }
+}
+
+function drawSpawnPreview() {
+  if (!spawning || !spawnPos || !spawnEnd) return;
+  const mass = MASS_VALUES[currentMass - 1];
+  const color = massToColor(mass);
+  const [cr, cg, cb] = color;
+  const radius = Math.pow(mass, 1/3) * 1.5;
+  const sp = worldToScreen(spawnPos.x, spawnPos.y);
+  const r = Math.max(2, radius * cam.zoom);
+  // Ghost body
+  ctx.beginPath(); ctx.arc(sp.x, sp.y, r, 0, Math.PI*2);
+  ctx.fillStyle = `rgba(${cr},${cg},${cb},0.4)`;
+  ctx.fill();
+  ctx.strokeStyle = `rgba(${cr},${cg},${cb},0.7)`;
+  ctx.lineWidth = 1; ctx.stroke();
+  // Velocity arrow
+  const dx = spawnEnd.x - spawnPos.x, dy = spawnEnd.y - spawnPos.y;
+  const vel = Math.sqrt(dx*dx + dy*dy);
+  if (vel > 2) {
+    const ep = worldToScreen(spawnEnd.x, spawnEnd.y);
+    ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo(ep.x, ep.y);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1.5; ctx.setLineDash([6,4]); ctx.stroke(); ctx.setLineDash([]);
+    // Arrowhead
+    const angle = Math.atan2(ep.y - sp.y, ep.x - sp.x);
+    ctx.beginPath();
+    ctx.moveTo(ep.x, ep.y);
+    ctx.lineTo(ep.x - 10*Math.cos(angle-0.4), ep.y - 10*Math.sin(angle-0.4));
+    ctx.moveTo(ep.x, ep.y);
+    ctx.lineTo(ep.x - 10*Math.cos(angle+0.4), ep.y - 10*Math.sin(angle+0.4));
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1.5; ctx.stroke();
+    // Velocity label
+    ctx.font = '10px system-ui';
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillText(`v ${(vel*0.5).toFixed(0)}`, (sp.x+ep.x)/2 + 8, (sp.y+ep.y)/2 - 8);
+  }
+  // Orbit prediction
+  if (bodies.length > 0 && vel > 3) {
+    let px = spawnPos.x, py = spawnPos.y, pvx = dx*0.5, pvy = dy*0.5;
+    const dt = 0.016;
+    ctx.beginPath();
+    const s0 = worldToScreen(px, py); ctx.moveTo(s0.x, s0.y);
+    for (let i = 0; i < 300; i++) {
+      let ax = 0, ay = 0;
+      for (const b of bodies) {
+        const ddx = b.x - px, ddy = b.y - py;
+        const dSq = ddx*ddx + ddy*ddy + SOFTENING*SOFTENING;
+        const d = Math.sqrt(dSq);
+        const f = G * b.mass / dSq;
+        ax += f * ddx / d; ay += f * ddy / d;
+      }
+      pvx += ax * dt; pvy += ay * dt; px += pvx * dt; py += pvy * dt;
+      const pp = worldToScreen(px, py); ctx.lineTo(pp.x, pp.y);
+    }
+    ctx.strokeStyle = `rgba(${cr},${cg},${cb},0.12)`;
+    ctx.lineWidth = 1; ctx.setLineDash([2,4]); ctx.stroke(); ctx.setLineDash([]);
+  }
+}
+
+function drawGravityField() {
+  // Subtle gravity field visualization around massive bodies
+  if (bodies.length === 0) return;
+  for (const b of bodies) {
+    if (b.mass < 2000) continue;
+    const sp = worldToScreen(b.x, b.y);
+    const [cr, cg, cb] = b.color;
+    const maxR = Math.sqrt(b.mass) * 3 * cam.zoom;
+    for (let ring = 1; ring <= 3; ring++) {
+      const ringR = maxR * ring / 3;
+      const pulse = 0.5 + 0.5 * Math.sin(simTime * 1.5 - ring * 0.8);
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, ringR, 0, Math.PI*2);
+      ctx.strokeStyle = `rgba(${cr},${cg},${cb},${0.04 * pulse})`;
+      ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+}
+
+function updateHUD() {
+  document.getElementById('bodyCount').textContent = bodies.length;
+  let ke = 0, pe = 0;
+  for (const b of bodies) ke += 0.5 * b.mass * (b.vx*b.vx + b.vy*b.vy);
+  for (let i = 0; i < bodies.length; i++)
+    for (let j = i+1; j < bodies.length; j++) {
+      const dx = bodies[j].x - bodies[i].x, dy = bodies[j].y - bodies[i].y;
+      pe -= G * bodies[i].mass * bodies[j].mass / Math.sqrt(dx*dx + dy*dy + SOFTENING*SOFTENING);
+    }
+  const E = ke + pe;
+  document.getElementById('energy').textContent = (E > 0 ? '+' : '') + (E/1000).toFixed(1) + 'k';
+  const m = Math.floor(simTime / 60), s = Math.floor(simTime % 60);
+  document.getElementById('simTime').textContent = m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+function render() {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const bg = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, W*0.7);
+  bg.addColorStop(0, '#050514'); bg.addColorStop(1, '#000');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  drawStars();
+  drawGravityField();
+  drawTrails();
+  drawBodies();
+  drawParticles();
+  drawSpawnPreview();
+  if (frameCount % 6 === 0) updateHUD();
+}
+
+// ── Main loop ──
+let lastTime = performance.now();
+function loop(now) {
+  const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now; frameCount++;
+  // Smooth zoom
+  cam.zoom += (cam.targetZoom - cam.zoom) * 0.1;
+  if (!paused && started) {
+    const dt = rawDt * timeScale;
+    step(dt); updateParticles(dt);
+  }
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ── Input: Mouse ──
+canvas.addEventListener('mousedown', e => {
+  if (!started) return;
+  if (e.button === 2 || e.button === 1) {
+    panning = true; panStart = {x:e.clientX, y:e.clientY}; camStart = {x:cam.x, y:cam.y}; return;
+  }
+  spawning = true;
+  spawnPos = screenToWorld(e.clientX, e.clientY);
+  spawnEnd = {...spawnPos};
+});
+canvas.addEventListener('mousemove', e => {
+  if (!started) return;
+  if (panning) {
+    cam.x = camStart.x - (e.clientX - panStart.x) / cam.zoom;
+    cam.y = camStart.y - (e.clientY - panStart.y) / cam.zoom; return;
+  }
+  if (spawning) spawnEnd = screenToWorld(e.clientX, e.clientY);
+});
+canvas.addEventListener('mouseup', e => {
+  if (!started) return;
+  if (panning) { panning = false; return; }
+  if (spawning && spawnPos) {
+    const mass = MASS_VALUES[currentMass-1];
+    const dx = spawnEnd.x - spawnPos.x, dy = spawnEnd.y - spawnPos.y;
+    bodies.push(createBody(spawnPos.x, spawnPos.y, dx*0.5, dy*0.5, mass));
+    spawning = false; spawnPos = null; spawnEnd = null;
+  }
+});
+canvas.addEventListener('dblclick', e => {
+  if (!started) return;
+  // Double-click to pin a massive fixed star
+  const world = screenToWorld(e.clientX, e.clientY);
+  // Check if clicking an existing body to toggle fixed
+  for (const b of bodies) {
+    const dx = world.x - b.x, dy = world.y - b.y;
+    if (Math.sqrt(dx*dx + dy*dy) < b.radius * 2) {
+      b.fixed = !b.fixed;
+      if (b.fixed) { b.vx = 0; b.vy = 0; }
+      return;
+    }
+  }
+});
+canvas.addEventListener('wheel', e => {
+  if (!started) return; e.preventDefault();
+  const world = screenToWorld(e.clientX, e.clientY);
+  cam.targetZoom *= e.deltaY > 0 ? 0.88 : 1.14;
+  cam.targetZoom = Math.max(0.03, Math.min(25, cam.targetZoom));
+  const nw = screenToWorld(e.clientX, e.clientY);
+  cam.x -= nw.x - world.x; cam.y -= nw.y - world.y;
+}, {passive:false});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ── Input: Touch ──
+canvas.addEventListener('touchstart', e => {
+  if (!started) return; e.preventDefault();
+  if (e.touches.length === 2) {
+    const t1 = e.touches[0], t2 = e.touches[1];
+    touchStartDist = Math.hypot(t2.clientX-t1.clientX, t2.clientY-t1.clientY);
+    touchStartZoom = cam.zoom; panning = true;
+    panStart = {x:(t1.clientX+t2.clientX)/2, y:(t1.clientY+t2.clientY)/2};
+    camStart = {x:cam.x, y:cam.y}; return;
+  }
+  const t = e.touches[0];
+  spawning = true; spawnPos = screenToWorld(t.clientX, t.clientY); spawnEnd = {...spawnPos};
+}, {passive:false});
+canvas.addEventListener('touchmove', e => {
+  if (!started) return; e.preventDefault();
+  if (e.touches.length === 2 && panning) {
+    const t1 = e.touches[0], t2 = e.touches[1];
+    const dist = Math.hypot(t2.clientX-t1.clientX, t2.clientY-t1.clientY);
+    cam.targetZoom = Math.max(0.03, Math.min(25, touchStartZoom * dist / touchStartDist));
+    cam.zoom = cam.targetZoom;
+    const mid = {x:(t1.clientX+t2.clientX)/2, y:(t1.clientY+t2.clientY)/2};
+    cam.x = camStart.x - (mid.x - panStart.x) / cam.zoom;
+    cam.y = camStart.y - (mid.y - panStart.y) / cam.zoom; return;
+  }
+  if (spawning && e.touches.length === 1) spawnEnd = screenToWorld(e.touches[0].clientX, e.touches[0].clientY);
+}, {passive:false});
+canvas.addEventListener('touchend', e => {
+  if (!started) return;
+  if (e.touches.length < 2) { panning = false; touchStartDist = null; }
+  if (spawning && spawnPos && e.touches.length === 0) {
+    const mass = MASS_VALUES[currentMass-1];
+    const dx = spawnEnd.x - spawnPos.x, dy = spawnEnd.y - spawnPos.y;
+    bodies.push(createBody(spawnPos.x, spawnPos.y, dx*0.5, dy*0.5, mass));
+    spawning = false; spawnPos = null; spawnEnd = null;
+  }
+});
+
+// ── Input: Keyboard ──
+addEventListener('keydown', e => {
+  if (!started) return;
+  if (e.key === ' ') { paused = !paused; updatePauseBtn(); e.preventDefault(); }
+  if (e.key === 'c' || e.key === 'C') clearAll();
+  if (e.key === 't' || e.key === 'T') { showTrails = !showTrails; updateTrailBtn(); }
+  if (e.key >= '1' && e.key <= '5') { currentMass = +e.key; updateMassUI(); }
+  if (e.key === 'ArrowUp') { currentMass = Math.min(5, currentMass+1); updateMassUI(); }
+  if (e.key === 'ArrowDown') { currentMass = Math.max(1, currentMass-1); updateMassUI(); }
+});
+
+// ── UI Updates ──
+function updateMassUI() {
+  document.getElementById('massValue').textContent = '●'.repeat(currentMass) + '○'.repeat(5-currentMass);
+  const mass = MASS_VALUES[currentMass-1], c = massToColor(mass);
+  const sz = 4 + currentMass * 4, dot = document.getElementById('massDot');
+  dot.style.width = dot.style.height = sz + 'px';
+  dot.style.background = `rgb(${c[0]},${c[1]},${c[2]})`;
+  dot.style.boxShadow = `0 0 ${sz}px rgba(${c[0]},${c[1]},${c[2]},0.6)`;
+}
+function updatePauseBtn() {
+  const btn = document.getElementById('pauseBtn');
+  btn.textContent = paused ? '▶ PLAY' : '⏸ PAUSE';
+  btn.classList.toggle('active', paused);
+}
+function updateTrailBtn() { document.getElementById('trailBtn').classList.toggle('active', showTrails); }
+function setTimeScale(v) {
+  timeScale = v;
+  ['slowBtn','normalBtn','fastBtn','superBtn'].forEach(id => document.getElementById(id).classList.remove('active'));
+  if (v===0.5) document.getElementById('slowBtn').classList.add('active');
+  else if (v===1) document.getElementById('normalBtn').classList.add('active');
+  else if (v===2) document.getElementById('fastBtn').classList.add('active');
+  else if (v===4) document.getElementById('superBtn').classList.add('active');
+}
+function clearAll() { bodies = []; particles = []; simTime = 0; }
+
+// ── Button listeners ──
+document.getElementById('pauseBtn').addEventListener('click', () => { paused = !paused; updatePauseBtn(); });
+document.getElementById('slowBtn').addEventListener('click', () => setTimeScale(0.5));
+document.getElementById('normalBtn').addEventListener('click', () => setTimeScale(1));
+document.getElementById('fastBtn').addEventListener('click', () => setTimeScale(2));
+document.getElementById('superBtn').addEventListener('click', () => setTimeScale(4));
+document.getElementById('trailBtn').addEventListener('click', () => { showTrails = !showTrails; updateTrailBtn(); });
+document.getElementById('clearBtn').addEventListener('click', clearAll);
+
+// ── Presets ──
+function loadPreset(name) {
+  clearAll(); cam.x = 0; cam.y = 0; cam.targetZoom = 1;
+  switch(name) {
+    case 'solar': {
+      const star = createBody(0, 0, 0, 0, 10000, [255,230,100]);
+      star.fixed = true; bodies.push(star);
+      const planets = [
+        {d:100, m:40,  c:[180,180,200]},
+        {d:170, m:70,  c:[230,190,120]},
+        {d:270, m:100, c:[80,150,255]},
+        {d:380, m:55,  c:[230,120,80]},
+        {d:560, m:600, c:[220,180,130]},
+        {d:780, m:400, c:[210,200,160]},
+      ];
+      for (const p of planets) {
+        const v = Math.sqrt(G * 10000 / p.d);
+        const angle = Math.random() * Math.PI * 2;
+        bodies.push(createBody(
+          Math.cos(angle)*p.d, Math.sin(angle)*p.d,
+          -Math.sin(angle)*v, Math.cos(angle)*v,
+          p.m, p.c
+        ));
+      }
+      cam.targetZoom = 0.45;
+      break;
+    }
+    case 'binary': {
+      const sep = 140, M = 5000;
+      const v = Math.sqrt(G * M / (sep * 2)) * 0.75;
+      bodies.push(createBody(-sep/2, 0, 0, v, M, [255,170,90]));
+      bodies.push(createBody(sep/2, 0, 0, -v, M, [100,170,255]));
+      const pd = 400, pv = Math.sqrt(G * M * 2 / pd);
+      bodies.push(createBody(pd, 0, 0, -pv, 80, [160,255,180]));
+      bodies.push(createBody(0, -pd, pv, 0, 60, [255,180,220]));
+      cam.targetZoom = 0.5;
+      break;
+    }
+    case 'figure8': {
+      // Cris Moore / Chenciner-Montgomery figure-8
+      const s = 180, vs = 90, m = 600;
+      bodies.push(createBody(-0.97*s, 0.243*s, 0.466*vs, 0.432*vs, m, [255,130,130]));
+      bodies.push(createBody(0.97*s, -0.243*s, 0.466*vs, 0.432*vs, m, [130,255,150]));
+      bodies.push(createBody(0, 0, -0.932*vs, -0.864*vs, m, [130,150,255]));
+      cam.targetZoom = 0.7;
+      break;
+    }
+    case 'chaos': {
+      for (let i = 0; i < 25; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.random() * 450 + 40;
+        const m = MASS_VALUES[Math.floor(Math.random() * 4)];
+        const va = a + Math.PI/2 + (Math.random()-0.5)*0.6;
+        const sp = Math.random() * 50 + 15;
+        bodies.push(createBody(Math.cos(a)*d, Math.sin(a)*d, Math.cos(va)*sp, Math.sin(va)*sp, m));
+      }
+      cam.targetZoom = 0.4;
+      break;
+    }
+    case 'lagrange': {
+      // Sun + planet with Trojan asteroids at L4/L5
+      const star = createBody(0, 0, 0, 0, 10000, [255,230,100]);
+      star.fixed = true; bodies.push(star);
+      const pd = 300, pv = Math.sqrt(G * 10000 / pd);
+      bodies.push(createBody(pd, 0, 0, -pv, 300, [100,160,255]));
+      // L4 (leading 60°)
+      const l4a = -Math.PI/3;
+      bodies.push(createBody(Math.cos(l4a)*pd, Math.sin(l4a)*pd, -Math.sin(l4a)*pv, Math.cos(l4a)*pv, 40, [255,200,100]));
+      // L5 (trailing 60°)
+      const l5a = Math.PI/3;
+      bodies.push(createBody(Math.cos(l5a)*pd, Math.sin(l5a)*pd, -Math.sin(l5a)*pv, Math.cos(l5a)*pv, 40, [255,200,100]));
+      // Extra trojans
+      for (let i = 0; i < 5; i++) {
+        const off = (Math.random()-0.5)*0.3;
+        const dr = (Math.random()-0.5)*40;
+        for (const base of [l4a, l5a]) {
+          const a = base + off, d = pd + dr;
+          const v = Math.sqrt(G * 10000 / d);
+          bodies.push(createBody(Math.cos(a)*d, Math.sin(a)*d, -Math.sin(a)*v, Math.cos(a)*v, 30+Math.random()*20, [200,180,100]));
+        }
+      }
+      cam.targetZoom = 0.45;
+      break;
+    }
+  }
+}
+
+document.getElementById('presetSolar').addEventListener('click', () => loadPreset('solar'));
+document.getElementById('presetBinary').addEventListener('click', () => loadPreset('binary'));
+document.getElementById('presetFigure8').addEventListener('click', () => loadPreset('figure8'));
+document.getElementById('presetChaos').addEventListener('click', () => loadPreset('chaos'));
+document.getElementById('presetLagrange').addEventListener('click', () => loadPreset('lagrange'));
+
+// ── Start ──
+document.getElementById('startBtn').addEventListener('click', () => {
+  started = true;
+  document.getElementById('startScreen').classList.add('hidden');
+  ['hud','controls','massIndicator','presets','tooltip'].forEach(id =>
+    document.getElementById(id).classList.add('visible'));
+  updateMassUI();
+  loadPreset('solar');
+});
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
